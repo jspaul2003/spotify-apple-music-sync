@@ -122,8 +122,10 @@ function render(s) {
   show('app');
   const connected = Object.values(s.services).every(item=>item.state==='ready');
   const ready = connected && !s.busy;
-  $('state').className = 'badge'+(s.busy?' busy':s.enabled&&connected?' live':'');
-  $('state').textContent = s.busy?'Working':!connected?'Setup needed':s.enabled?'Sync on':s.preview?'Ready to review':'Sync off';
+  const interrupted = s.enabled && s.error && !s.busy && connected;
+  $('state').className = 'badge'+(s.busy||interrupted?' busy':s.enabled&&connected?' live':'');
+  $('state').textContent = s.busy?'Working':!connected?'Setup needed':interrupted?'Needs attention':
+    s.enabled?'Sync on':s.preview?'Ready to review':'Sync off';
   for (const [side,svc] of Object.entries(s.services)) {
     const card = $(side), label = card.querySelector('.label'), button = card.querySelector('button');
     label.textContent = {new:'Not connected',ready:'Connected',offline:'Reconnect needed',multiple:'Multiple accounts'}[svc.state];
@@ -142,7 +144,8 @@ function render(s) {
   }
   $('moving').hidden = !s.busy;
   $('nextTitle').textContent = s.busy?s.progress:!connected?'Connect both accounts':
-    s.enabled?'Two-way sync is on':s.preview?'Review the additions below':'Preview your first changes';
+    interrupted?'The last sync stopped early':s.enabled?'Two-way sync is on':
+    s.preview?'Review the additions below':'Preview your first changes';
   $('nextText').textContent = s.busy?'You can close this tab. The sync service will keep working.':
     s.enabled?(connected?'Next check '+(s.next?date(s.next):'soon')+'. Pause to change the selection.':'Pause to reconnect an account.'):
     s.preview?'Only the collections you select will be updated.':
@@ -152,9 +155,11 @@ function render(s) {
   $('favorite').onchange = () => { $('run').disabled = !ready || !$('favorite').value; };
   $('pause').hidden = !(s.enabled || s.busy);
   $('pause').textContent = s.enabled?'Pause':'Stop';
-  $('last').hidden = !s.last && !s.pending;
-  $('last').textContent = (s.last?'Last sync '+date(s.last.at)+' · '+number(s.last.confirmed)+' additions verified · '+s.last.created+' playlists created. ':'')+
-    (s.pending?number(s.pending)+' batches awaiting confirmation. A later scan will check them again.':'');
+  // The journal counts in-flight requests too. Only show holds once the readback finishes.
+  const held = !s.busy && s.pending;
+  $('last').hidden = !s.last && !held;
+  $('last').textContent = (s.last?'Last completed sync '+date(s.last.at)+' · '+number(s.last.confirmed)+' additions verified · '+s.last.created+' playlists created. ':'')+
+    (held?number(held)+(held===1?' request awaits':' requests await')+' confirmation. The next scan will check again.':'');
   if (redraw) renderReport();
 }
 async function refresh() {

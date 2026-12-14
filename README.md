@@ -119,9 +119,14 @@ The shortcut grants administrator access. Never share it. See
   **Music Assistant** button and its music source settings. Review
   [Spotify setup requirements](https://www.music-assistant.io/music-providers/spotify/)
   before choosing a backend.
-- **Apple Music favorites.** If the system playlist is missing, favorite
-  a song and allow Sync Library to update. The Music Assistant integration
-  is unofficial. Grants can expire and require reconnection.
+- **Apple Music favorites.** Look under **Library → Playlists → Favorite Songs**.
+  If the system playlist is missing, favorite a song and allow Sync Library to
+  update. The service submits favorites one by one and checks the playlist
+  afterward. Large imports can take several minutes.
+- **Interrupted imports.** An HTTP 400 request error can occur with a valid
+  login. Leave sync enabled for the next check or use **Sync now**. The
+  service rechecks existing songs before resuming. If Apple Music rejects
+  access, pause sync, reconnect Apple Music and review a fresh preview.
 - **Incomplete lists.** A missing Spotify playlist entry triggers a narrower
   recheck. The preview flags unresolved gaps. A changing list or an incomplete
   song page stops that scan. Let edits settle and refresh the preview.

@@ -18,3 +18,11 @@ the affected range using numeric offsets, verifies the original page again and
 coalesces only identical repeats. A missing slot shows a dashboard warning.
 Do not accept a changed total, snapshot, ordering or a partial track page.
 See the sparse playlist fixtures in `tests/test_spotify.py`.
+
+Apple Music can return HTTP 400 for a comma-separated group of song IDs on
+`POST me/favorites` even when the same account can favorite songs individually.
+Keep the one-song boundary in `Engine.apply` so each request has a separate
+journal entry. Playlist appends still use batches. An accepted favorite may
+appear later, so verify by reading Favorite Songs and keep unconfirmed entries
+on hold. The pinned client fixture in `tests/container_contract.py` rejects
+grouped favorites. `tests/test_engine.py` covers recovery between songs.

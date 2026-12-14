@@ -242,12 +242,14 @@ async def test_add_uses_true_stars_and_private_creation_accepts_documented_empty
         ContentTypeError(None, (), status=204),
         None,
     ]
-    await apple.add(LIKES, ["2", "1", "2"])
+    with pytest.raises(Rejected, match="one Apple Music favorite"):
+        await apple.add(LIKES, ["2", "1"])
+    await apple.add(LIKES, ["2", "2"])
     created = await apple.create("New")
     await apple.add(created, ["2", "2", "3"])
     await apple.add("p.run", ["4"])
     assert post.await_args_list == [
-        call("me/favorites", **{"ids[songs]": "2,1"}),
+        call("me/favorites", **{"ids[songs]": "2"}),
         call(PLAYLISTS, data={"attributes": {"name": "New", "isPublic": False}}),
         call(
             PLAYLISTS + "/p.new/tracks",
@@ -299,6 +301,24 @@ async def test_ambiguous_writes_are_not_repeated_or_reported_as_definitely_rejec
     assert "sensitive" not in str(error.value)
     with pytest.raises(Rejected):
         await apple.add("p.oops", ["1"])
+    p.api_client.post_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("code", "hint"),
+    [(400, "HTTP 400"), (403, "reconnect"), (404, "HTTP 404"), (429, "rate limiting")],
+)
+async def test_favorite_rejections_explain_the_operation_without_revealing_ids(
+    connected, code, hint
+):
+    apple, p = connected
+    p.api_client.post_data.side_effect = ClientResponseError(
+        None, (), status=code, message="private"
+    )
+    with pytest.raises(Rejected) as error:
+        await apple.add(LIKES, ["123456"])
+    assert hint in str(error.value) and "adding favorites" in str(error.value)
+    assert "private" not in str(error.value) and "123456" not in str(error.value)
     p.api_client.post_data.assert_awaited_once()
 
 

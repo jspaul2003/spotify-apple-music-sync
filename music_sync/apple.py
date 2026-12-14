@@ -127,11 +127,29 @@ class Apple:
             # Never repeat a POST on transport failure or malformed create response.
             if isinstance(exc, ContentTypeError) and status in (202, 204) and exc.status == status:
                 return {}
-            if type(exc).__name__ in ("LoginFailed", "MediaNotFoundError", "RetriesExhausted") or (
-                isinstance(exc, ClientResponseError)
-                and exc.status in (400, 401, 403, 404, 405, 413, 415, 422, 429)
-            ):
-                raise Rejected("Apple Music rejected a change. Check access and rescan.") from None
+            # Never include the provider exception, URL, title or catalog IDs in diagnostics.
+            action = {
+                "me/favorites": "adding favorites",
+                _PLAYLISTS: "creating a private playlist",
+            }.get(path, "adding songs to a playlist")
+            reason = type(exc).__name__
+            code = exc.status if isinstance(exc, ClientResponseError) else 0
+            if reason == "LoginFailed" or code in (401, 403):
+                raise Rejected(
+                    f"Apple Music rejected access while {action}. Pause and reconnect Apple Music."
+                ) from None
+            if reason in ("RateLimited", "RetriesExhausted") or code == 429:
+                raise Rejected(
+                    f"Apple Music is rate limiting requests while {action}. "
+                    "Sync will retry after a fresh scan."
+                ) from None
+            if reason == "MediaNotFoundError":
+                code = 404
+            if code in (400, 404, 405, 413, 415, 422):
+                raise Rejected(
+                    f"Apple Music rejected the request while {action} (HTTP {code}). "
+                    "The next scan will check what was saved before retrying."
+                ) from None
             raise SyncError("Apple Music did not confirm the change. Check the library.") from None
         if result is None and status in (202, 204):
             return {}
@@ -374,7 +392,9 @@ class Apple:
             raise Rejected("Expected up to 25 Apple Music catalog song IDs.")
         unique = list(dict.fromkeys(ids))
         if playlist_id == LIKES:
-            await self._post("me/favorites", 202, **{"ids[songs]": ",".join(unique)})
+            if len(unique) != 1:
+                raise Rejected("Send one Apple Music favorite per request.")
+            await self._post("me/favorites", 202, **{"ids[songs]": unique[0]})
         elif playlist_id in self._editable:
             await self._verify(self._editable[playlist_id])
             data = [{"type": "songs", "id": id_} for id_ in unique]

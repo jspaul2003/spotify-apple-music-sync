@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
-from test_engine import LIKES, Service  # noqa: E402
+from test_engine import LIKES, Rejected, Service, track  # noqa: E402
 
 ASSETS = {
     "/sync": ("index.html", "text/html"),
@@ -194,7 +194,25 @@ async def check(browser, folder, width, height, scratch, *, demo=False):
     assert not await page.evaluate("document.body.scrollWidth > innerWidth")
     assert "No reliable match" in await page.locator("#skipped").inner_text()
     await page.screenshot(path=folder / f"preview-{width}.png", full_page=True)
+    on_second = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def hold_second_star():
+        if len(service.am.writes) == 2:
+            on_second.set()
+            await asyncio.wait_for(resume.wait(), timeout=15)
+
+    service.am.before = hold_second_star
     await page.locator("#enable").click()
+    await asyncio.wait_for(on_second.wait(), timeout=5)
+    await page.evaluate("refresh()")
+    await page.get_by_text("Apple Music favorites · 1 of 2 submitted", exact=True).wait_for()
+    assert await page.locator("#last").is_hidden()
+    assert await page.locator("#run").is_disabled()
+    assert not await page.evaluate("document.body.scrollWidth > innerWidth")
+    await page.screenshot(path=folder / f"import-{width}.png", full_page=True)
+    resume.set()
+    await runner.job
     await page.evaluate("refresh()")
     await page.get_by_text("Two-way sync is on").wait_for()
     await page.screenshot(path=folder / f"active-{width}.png", full_page=True)
@@ -202,6 +220,26 @@ async def check(browser, folder, width, height, scratch, *, demo=False):
     assert len(service.sp.items["sp1"]) == 5 and len(service.am.items["am1"]) == 5
     assert not any(p.name == "Quiet hours" for p in service.sp.playlists.values())
     assert not any(p.name == "Running" for p in service.am.playlists.values())
+
+    async def rejected_star():
+        raise Rejected("Apple Music rejected the request while adding favorites (HTTP 400).")
+
+    service.am.before = rejected_star
+    service.sp.items[LIKES].insert(0, track("spotify", 42))
+    await page.locator("#run").click()
+    await page.evaluate("refresh()")
+    await page.get_by_text("The last sync stopped early").wait_for()
+    assert await page.locator("#state").inner_text() == "Needs attention"
+    assert "HTTP 400" in await page.locator("#error").inner_text()
+    assert "Last completed sync" in await page.locator("#last").inner_text()
+    assert not await page.evaluate("document.body.scrollWidth > innerWidth")
+    await page.screenshot(path=folder / f"interrupted-{width}.png", full_page=True)
+    service.am.before = None
+    await page.locator("#run").click()
+    await page.evaluate("refresh()")
+    await page.get_by_text("Two-way sync is on").wait_for()
+    assert await page.locator("#error").is_hidden()
+    assert service.am.codes(LIKES).count(42) == 1
     await page.locator("#pause").click()
     await page.get_by_text("Sync off", exact=True).wait_for()
     assert not runner.enabled

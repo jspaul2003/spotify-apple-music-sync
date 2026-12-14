@@ -169,6 +169,30 @@ async def test_match_union_then_only_new_additions_both_directions(svc):
     assert len(a.writes) + len(b.writes) == n + 3
 
 
+async def test_apple_stars_are_individually_journaled_and_resumed_in_order(svc):
+    svc.sp.populate(LIKES, [1, 2, 3])
+    svc.sp.populate("run", [1, 2, 3], "Running")
+
+    async def reject_second():
+        if len(svc.am.writes) == 2:
+            svc.am.behavior = "reject"
+
+    svc.am.before = reject_second
+    await svc.enable()
+    assert svc.runner.error == "Not accepted"
+    assert svc.am.writes == [(LIKES, ["apple3"]), (LIKES, ["apple2"])]
+    assert svc.runner.status()["pending"] == 1
+    svc.am.before = None
+    svc.am.behavior = "success"
+    svc.restart()
+    await svc.run("sync")
+    assert not svc.runner.error
+    assert svc.am.codes(LIKES) == [1, 2, 3]
+    assert svc.am.writes[2:4] == [(LIKES, ["apple2"]), (LIKES, ["apple1"])]
+    assert svc.am.writes[-1] == ("apple0", ["apple1", "apple2", "apple3"])
+    assert svc.runner.status()["pending"] == 0
+
+
 async def test_large_sets_batch_caching_and_held_items(svc):
     svc.am.populate(LIKES, [*range(71), 99999])
     svc.am.populate("run", [*range(71), 99999], "Running")

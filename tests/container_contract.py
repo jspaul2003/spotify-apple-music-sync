@@ -174,7 +174,9 @@ class Accounts:
                 return web.Response(status=204)
             return web.json_response({"data": [self.am(key)]})
         if path == "/apple/me/favorites":
-            self.apple["p.stars"][1].extend(req.query["ids[songs]"].split(","))
+            if not req.query["ids[songs]"].isdecimal():
+                return web.Response(status=400)
+            self.apple["p.stars"][1].append(req.query["ids[songs]"])
             return web.Response(status=202)
         if path == "/apple/catalog/us/songs":
             codes = req.query["filter[isrc]"].split(",")

@@ -350,9 +350,18 @@ class Engine:
                         )
                     else:
                         missing.append((src, target))
-                for batch in batched(missing, 25, strict=False):
+                # Apple can reject a multi-song favorites request with HTTP 400.
+                # Keep each star in its own journal entry so resuming an interrupted
+                # import never replays an earlier, accepted song.
+                apple_favorites = side == "apple" and playlist_id == LIKES
+                batch_size = 1 if apple_favorites else 25
+                for number, batch in enumerate(batched(missing, batch_size, strict=False)):
                     self.guard()
-                    self.progress(f"Adding songs on {TITLES[side]} · {result['added'][side]} added")
+                    self.progress(
+                        f"Apple Music favorites · {number} of {len(missing)} submitted"
+                        if apple_favorites
+                        else f"Adding songs on {TITLES[side]} · {result['added'][side]} submitted"
+                    )
                     payload = {"tracks": [[asdict(a), asdict(b)] for a, b in batch]}
                     ident = self.store.prepare(plan.account, pair.key, side, payload)
                     try:
