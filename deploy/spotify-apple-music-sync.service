@@ -1,0 +1,29 @@
+# Managed by spotify-apple-music-sync
+[Unit]
+Description=Music Sync and Music Assistant (private)
+After=network-online.target
+StartLimitBurst=5
+StartLimitIntervalSec=300
+
+[Service]
+Type=notify
+NotifyAccess=all
+Environment=XDG_DATA_HOME=%h/.spotify-apple-music-sync/share
+Environment=PODMAN_SYSTEMD_UNIT=%n
+UMask=0077
+ExecStartPre=/usr/bin/test -s %h/.spotify-apple-music-sync/local-login
+ExecStartPre=/usr/bin/test -s %h/.spotify-apple-music-sync/data/settings.json
+ExecStart=/usr/bin/podman run --name spotify-apple-music-sync --pull=never --rm --sdnotify=conmon \
+    --cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512 \
+    --hostname spotify-apple-music-sync --network=pasta \
+    --publish=127.0.0.1:8095:8095/tcp --publish=127.0.0.1:5588:5589/tcp \
+    --volume=%h/.spotify-apple-music-sync/data:/data:Z \
+    --volume=%h/.spotify-apple-music-sync/plugin:/app/venv/lib/python3.14/site-packages/music_assistant/providers/music_sync:ro,Z \
+    IMAGE_TO_PIN
+ExecStop=/usr/bin/podman stop --ignore --time 30 spotify-apple-music-sync
+TimeoutStopSec=55
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

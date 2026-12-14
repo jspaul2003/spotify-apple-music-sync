@@ -1,0 +1,13 @@
+{
+  "type": "plugin",
+  "domain": "music_sync",
+  "stage": "beta",
+  "name": "Music Sync",
+  "description": "Two-way sync of liked songs and personal playlists between Spotify and Apple Music.",
+  "codeowners": [],
+  "requirements": [],
+  "documentation": "",
+  "multi_instance": false,
+  "builtin": true,
+  "allow_disable": true
+}

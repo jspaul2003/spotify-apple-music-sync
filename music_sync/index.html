@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Music Sync · Dashboard</title>
+  <link rel="stylesheet" href="/sync.css">
+  <script src="/sync.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="name"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#103f35"/><path d="M7 15v3m4.5-8v13m4.5-17v20m4.5-14v9m4.5-6v3" stroke="#caf895" stroke-width="2.6" stroke-linecap="round"/></svg>Music Sync</div>
+  <button class="text" id="logout" hidden>Sign out</button>
+</div></header>
+<main class="wrap">
+<section id="gate" hidden>
+  <h1>Open your private dashboard</h1>
+  <p>From the repository on this computer, run the command below. Then select <b>Open music sync</b>.</p>
+  <code>./music-sync open</code>
+</section>
+<section id="app" hidden>
+  <div class="heading">
+    <div><h1>Library sync</h1><p>New likes and playlist additions go both ways.</p></div>
+    <div class="badge" id="state" role="status">Getting ready</div>
+  </div>
+  <div class="connections">
+    <article class="card" id="spotify">
+      <div class="brand">
+        <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#1ed760"/><g stroke="#111e1a" stroke-linecap="round" fill="none"><path d="M9 16Q22 12 35 19" stroke-width="3.8"/><path d="M11 22Q22 19 32 25" stroke-width="3.1"/><path d="M13 28Q22 26 30 30" stroke-width="2.6"/></g></svg>
+        <div><h2>Spotify</h2><span>Liked Songs</span></div>
+      </div>
+      <div class="account"><span class="label">Waiting</span><button class="connect">Connect</button></div>
+    </article>
+    <div class="bridge" aria-hidden="true"><svg viewBox="0 0 28 28" width="26" height="26" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M5 10h18l-4-4M23 18H5l4 4"/></svg></div>
+    <article class="card" id="apple">
+      <div class="brand">
+        <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="11" fill="#f53855"/><path fill="white" d="M32 7.6a1.2 1.2 0 0 1 1 1.2v19.6c0 4.5-5.3 6.4-8 4.4-2.2-1.6-1.3-5 1.2-5.8 1.2-.4 3-.7 4-1 .5-.1.7-.5.7-1V15l-13.6 2.8v14c0 4.5-5.5 6.3-8 4.4-2.3-1.8-1.3-5.1 1.2-5.9 1.2-.4 3-.6 4-1 .4-.1.7-.4.7-1V12.7c0-1 .5-1.6 1.4-1.8z"/></svg>
+        <div><h2>Apple Music</h2><span>Favorite Songs</span></div>
+      </div>
+      <div class="account"><span class="label">Waiting</span><button class="connect">Connect</button></div>
+    </article>
+  </div>
+  <div class="notice" role="alert" id="error" hidden></div>
+  <div id="pick" class="panel" hidden>
+    <label for="favorite">Choose the Apple Music system playlist containing your starred songs.</label>
+    <select id="favorite"></select>
+  </div>
+  <section class="panel" id="action">
+    <div class="row">
+      <div aria-live="polite"><h2 id="nextTitle">Connect both accounts</h2><p id="nextText">Your libraries stay unchanged until you review the preview.</p></div>
+      <div class="actions"><button id="pause" class="secondary" hidden>Pause</button><button id="run" class="primary" disabled>Preview sync</button></div>
+    </div>
+    <div id="moving" hidden></div>
+    <div id="last" hidden></div>
+  </section>
+  <section id="summary" class="panel" hidden>
+    <h2 id="listTitle">Preview</h2><p id="summaryText"></p>
+    <div id="lists"></div>
+    <div id="warnings" class="notice" hidden></div>
+    <details id="proposed" hidden><summary></summary><div></div></details>
+    <details id="skipped" hidden><summary></summary><div></div></details>
+    <div class="bottom" id="recheck" hidden>
+      <p>Check both apps for pending changes. Only clear a hold when the destination has finished updating. A new preview will show any missing songs.</p>
+      <button class="secondary" id="recover">Clear holds and preview</button>
+    </div>
+    <div class="bottom" id="activate">
+      <p>New private playlists sync automatically. Select a public list only if you want new tracks added to it.</p>
+      <button class="primary" id="enable">Enable two-way sync</button>
+    </div>
+  </section>
+  <section class="notes">
+    <div><div class="num">01</div><b>Every 15 minutes</b><p>Runs in the background, even when this tab is closed.</p></div>
+    <div><div class="num">02</div><b>Additions only</b><p>Existing songs, order and playlists stay in place. Copies start private.</p></div>
+    <div><div class="num">03</div><b>Match by recording</b><p>Uncertain versions are flagged here for review.</p></div>
+  </section>
+</section>
+<p id="waiting" role="status">Opening music sync…</p>
+<footer>Music Assistant <span>·</span> Local access only</footer>
+</main>
+<dialog id="flow">
+  <small id="flowService"></small>
+  <h2 id="flowTitle"></h2><p id="flowText"></p>
+  <div id="field" hidden><button id="reopen" class="secondary" hidden>Open Spotify again</button><label for="address">Local callback address</label><input type="password" id="address" placeholder="http://127.0.0.1:5588/login?…" autocomplete="off"></div>
+  <div class="notice" id="flowError" hidden></div>
+  <div class="actions"><button class="secondary" id="cancel">Cancel</button><button class="primary" id="proceed">Continue</button></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,18 @@
+#!/usr/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export XDG_DATA_HOME="${SYNC_TEST_STORAGE:-$HOME/.spotify-apple-music-sync/share}"
+if ! podman image exists "$(cat image)"; then
+    podman pull "$(cat image)"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/music_sync"
+install -m 600 ../music_sync/*.py "$tmp/music_sync/"
+install -m 600 ../tests/container_contract.py "$tmp/"
+podman run --rm --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+  --pull=never --entrypoint=/app/venv/bin/python -v "$tmp:/fixture:ro,Z" \
+  "$(cat image)" /fixture/container_contract.py
+python3 ../tests/container_startup.py

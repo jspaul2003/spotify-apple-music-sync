@@ -1,0 +1,41 @@
+<!-- Music Sync private launcher -->
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src http://127.0.0.1:8095; base-uri 'none'; form-action 'none'">
+<title>Music Sync</title>
+<style>body{background:#103f35;color:#f5f5ec;font:17px/1.5 system-ui;max-width:32em;margin:18vh auto;padding:20px}h1{letter-spacing:-.04em;margin:.4em 0}button{font:inherit;font-weight:650;background:#c8fb86;border:0;padding:.75em 1.2em;border-radius:.6em;cursor:pointer;color:#142317}small{color:#ccded6}#player{color:#effef0;border:1px solid #76a492;background:transparent;margin:10px 0}button{margin-right:8px}button:disabled{opacity:.55}#msg{color:#ffc891}</style>
+<small>LOCAL ACCESS</small>
+<h1>Music sync</h1>
+<p>Connect Spotify and Apple Music, preview additions, and manage your two-way sync.</p>
+<button id="open">Open music sync →</button><button id="player">Music Assistant</button>
+<p id="msg" role="alert"></p>
+<small>This local shortcut signs you in to Music Assistant on this computer. Keep this file private.</small>
+<script>
+const go = document.querySelector('#open');
+const player = document.querySelector('#player');
+go.onclick = () => login(false);
+player.onclick = () => login(true);
+async function login(fullApp) {
+  if (location.protocol !== 'file:' || window !== window.top) return;
+  go.disabled = player.disabled = true;
+  const root = 'http://127.0.0.1:8095';
+  try {
+    const info = await (await fetch(root + '/info', {redirect:'error',cache:'no-store'})).json();
+    if (info.server_id !== EXPECTED_SERVER || info.base_url !== root) throw Error();
+    const auth = await fetch(root + '/auth/login', {method:'POST', redirect:'error',cache:'no-store',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+        credentials:{username:'musicsync', password:LOCAL_PASSWORD}, device_name:fullApp?'Music Assistant':'Music Sync dashboard', return_url:fullApp?root+'/':undefined})});
+    const data = await auth.json();
+    if (!data.success || !data.token) throw Error();
+    if (fullApp) {
+      const app = new URL(data.redirect_to, root);
+      if (app.origin !== root || app.pathname!=='/') throw Error();
+      location.replace(app.href);
+    } else location.replace(root + '/sync#session=' + encodeURIComponent(data.token));
+  } catch (e) {
+    document.querySelector('#msg').textContent = 'Could not reach the local music service. Open this file on this computer, allow local network access if prompted, and try again.';
+    go.disabled = player.disabled = false;
+  }
+};
+</script>
+</html>
