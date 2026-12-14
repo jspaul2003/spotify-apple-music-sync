@@ -31,6 +31,9 @@ class Change:
         default_factory=lambda: {s: [] for s in SIDES}
     )
     held: set[str] = field(default_factory=set)
+    reserved: set[tuple[str, str]] = field(default_factory=set)
+    waiting_favorites: Index = field(default_factory=Index)
+    retry_favorite: int | None = None
     issues: list[dict] = field(default_factory=list)
 
     def issue(self, side, track, reason):
@@ -55,7 +58,7 @@ class Change:
             "sizes": {s: len(self.rows[s]) for s in SIDES},
             "add": {s: len(self.add[s]) for s in SIDES},
             "issues": len(self.issues),
-            "held": bool(self.held),
+            "held": bool(self.held or self.waiting_favorites.ids),
         }
 
 
@@ -184,7 +187,50 @@ class Engine:
         local = {s: Index(t for c in changes for t in c.rows[s] if t.available) for s in SIDES}
         for side in SIDES:
             await self._plan_side(account, changes, side, local[side], fresh)
+        if automatic:
+            for change in changes:
+                if change.waiting_favorites.ids and not change.add["apple"]:
+                    self.guard()
+                    await self._check_interrupted_favorite(account, change)
         return Plan(account, changes, warnings, previous)
+
+    async def _check_interrupted_favorite(self, account: str, change: Change) -> None:
+        """Recover one lost response only after independently checking both libraries."""
+        pending = self.store.outstanding(account, LIKES)
+        verify = getattr(self.providers["apple"], "missing_favorite", None)
+        if len(pending) != 1 or not verify:
+            return
+        ident, side, started, payload = pending[0]
+        if (
+            side != "apple"
+            or len(payload.get("tracks", [])) != 1
+            or payload.get("accepted")
+            or payload.get("retried")
+            or not 300 <= time.time() - started < 86400
+        ):
+            return
+        a, b = payload["tracks"][0]
+        source, target = Track(**a), Track(**b)
+        current = Index(change.rows["spotify"]).ids.get(source.id)
+        control = next((song for song in change.rows["apple"] if song.available), None)
+        if not (
+            current
+            and current.available
+            and target.available
+            and target.isrc
+            and current.isrc == source.isrc == target.isrc
+            and control
+            and await verify(target, control) is True
+        ):
+            return
+        change.retry_favorite = ident
+        change.waiting_favorites = Index()
+        change.add["apple"].append((current, target))
+        change.issues = [
+            issue
+            for issue in change.issues
+            if issue["reason"] != "Awaiting confirmation from Apple Music"
+        ]
 
     def _reconcile(self, account, change, warnings):
         # A late, lost or empty HTTP response must never trigger a blind second append.
@@ -204,7 +250,12 @@ class Engine:
                 found = indices[side].find(target, same_service=True)
                 if not found:
                     complete = False
-                    change.held.add(side)
+                    if side == "apple" and change.pair.key == LIKES and len(payload["tracks"]) == 1:
+                        # An uncertain star reserves just that recording. Other stars
+                        # have independent intents and cannot duplicate this one.
+                        change.waiting_favorites.insert(target)
+                    else:
+                        change.held.add(side)
                     change.issue(OTHER[side], source, f"Awaiting confirmation from {TITLES[side]}")
                 else:
                     known.update(refs(side, found))
@@ -212,7 +263,8 @@ class Engine:
             if complete:
                 self.store.remember(account, change.pair.key, known, finish=ident)
             else:
-                change.seen.update(known)
+                # Keep unconfirmed references out of the permanent removal history.
+                change.reserved.update(known)
                 if time.time() - started > 3600:
                     warnings.append(
                         f"Check the outstanding change to “{change.pair.name}” before retrying."
@@ -224,7 +276,7 @@ class Engine:
         for c in changes:
             key = c.pair.key
             target = Index(c.rows[side])
-            history = self.store.known(account, key)
+            history = self.store.known(account, key) | c.reserved
             unique = Index()
             for song in c.rows[source]:
                 if not song.available or not song.id:
@@ -258,6 +310,8 @@ class Engine:
                     if not candidate:
                         c.issue(source, song, reason)
                         continue
+                if side == "apple" and c.waiting_favorites.find(candidate, same_service=True):
+                    continue
                 if existing := target.find(candidate, same_service=True):
                     if existing.id in present:
                         c.seen.update(refs(source, song) | refs(side, existing))
@@ -346,7 +400,10 @@ class Engine:
                 for src, target in c.add[side]:
                     if current.find(target, same_service=True):
                         self.store.remember(
-                            plan.account, pair.key, refs(OTHER[side], src) | refs(side, target)
+                            plan.account,
+                            pair.key,
+                            refs(OTHER[side], src) | refs(side, target),
+                            finish=c.retry_favorite if side == "apple" else None,
                         )
                     else:
                         missing.append((src, target))
@@ -363,12 +420,21 @@ class Engine:
                         else f"Adding songs on {TITLES[side]} · {result['added'][side]} submitted"
                     )
                     payload = {"tracks": [[asdict(a), asdict(b)] for a, b in batch]}
-                    ident = self.store.prepare(plan.account, pair.key, side, payload)
+                    retry = c.retry_favorite if apple_favorites else None
+                    if retry is not None:
+                        ident = retry
+                        payload["retried"] = True
+                        self.store.update_intent(ident, payload)
+                    else:
+                        ident = self.store.prepare(plan.account, pair.key, side, payload)
                     try:
                         await self.providers[side].add(playlist_id, [b.id for a, b in batch])
                     except Rejected:
-                        self.store.forget_intent(ident)
+                        if retry is None:
+                            self.store.forget_intent(ident)
                         raise
+                    if apple_favorites:
+                        self.store.update_intent(ident, {**payload, "accepted": True})
                     result["added"][side] += len(batch)
                 if missing:
                     # Reconcile successful writes too. Apple may return 202 but skip unavailable IDs.

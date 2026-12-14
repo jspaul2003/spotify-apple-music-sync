@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -191,6 +192,126 @@ async def test_apple_stars_are_individually_journaled_and_resumed_in_order(svc):
     assert svc.am.writes[2:4] == [(LIKES, ["apple2"]), (LIKES, ["apple1"])]
     assert svc.am.writes[-1] == ("apple0", ["apple1", "apple2", "apple3"])
     assert svc.runner.status()["pending"] == 0
+
+
+async def test_one_delayed_favorite_cannot_block_or_duplicate_other_stars(svc):
+    svc.sp.populate(LIKES, [1, 2, 3])
+
+    async def lose_reply():
+        raise SyncError("No reply")
+
+    svc.am.before = lose_reply
+    await svc.enable()
+    assert svc.am.writes == [(LIKES, ["apple3"])]
+    svc.am.before = None
+    svc.restart()
+    await svc.run("sync")
+    assert svc.am.codes(LIKES) == [1, 2]
+    assert svc.runner.report["lists"][0]["held"]
+    assert svc.runner.status()["pending"] == 1
+    assert ("spotify", "id:spotify3") not in svc.db.known(svc.db.get("account"), LIKES)
+    await svc.run("sync")
+    assert len(svc.am.writes) == 3
+    svc.am.items[LIKES].append(track("apple", 3))
+    await svc.run("sync")
+    assert not svc.runner.status()["pending"] and len(svc.am.writes) == 3
+    assert ("spotify", "id:spotify3") in svc.db.known(svc.db.get("account"), LIKES)
+
+
+async def interrupted_star(svc):
+    svc.sp.populate(LIKES, [1, 2])
+    svc.am.populate(LIKES, [2])
+
+    async def lost():
+        raise SyncError("No reply")
+
+    svc.am.before = lost
+    await svc.enable()
+    assert svc.runner.status()["pending"] == 1
+    svc.am.before = None
+    svc.am.missing_favorite = AsyncMock(return_value=True)
+
+
+def age_intent(svc, seconds=600):
+    with svc.db.db:
+        svc.db.db.execute("UPDATE pending SET started=started-?", (seconds,))
+
+
+async def test_favorite_recovery_requires_a_fresh_negative_and_rechecks_before_writing(svc):
+    await interrupted_star(svc)
+    await svc.run("sync")
+    svc.am.missing_favorite.assert_not_awaited()
+    age_intent(svc)
+    svc.am.missing_favorite.return_value = False
+    await svc.run("sync")
+    assert len(svc.am.writes) == 1 and svc.runner.status()["pending"] == 1
+    svc.am.missing_favorite.return_value = True
+    await svc.run("sync")
+    assert svc.am.codes(LIKES) == [1, 2] and not svc.runner.status()["pending"]
+    assert svc.runner.status()["last"]["confirmed"] == 1
+    svc.am.items[LIKES].pop(0)
+    await svc.run("sync")
+    assert svc.am.codes(LIKES) == [2] and len(svc.am.writes) == 2
+
+
+@pytest.mark.parametrize("scenario", ["unliked", "different", "old", "no-control", "disabled"])
+async def test_never_resubmit_a_stale_or_unapproved_favorite(svc, scenario):
+    await interrupted_star(svc)
+    age_intent(svc, 90000 if scenario == "old" else 600)
+    if scenario == "unliked":
+        svc.sp.populate(LIKES, [2])
+    if scenario == "different":
+        svc.sp.items[LIKES][0] = replace(svc.sp.items[LIKES][0], isrc="USXYZ2300321")
+    if scenario == "no-control":
+        svc.am.populate(LIKES, [])
+    if scenario == "disabled":
+        svc.runner.start("pause")
+        await svc.run("preview")
+    else:
+        await svc.run("sync")
+    svc.am.missing_favorite.assert_not_awaited()
+    assert len(svc.am.writes) == 1 and svc.runner.status()["pending"] == 1
+
+
+async def test_acknowledged_but_delayed_favorite_stays_held(svc):
+    svc.sp.populate(LIKES, [1, 2])
+    svc.am.populate(LIKES, [2])
+    svc.am.behavior = "delay"
+    await svc.enable()
+    svc.am.missing_favorite = AsyncMock(return_value=True)
+    age_intent(svc)
+    await svc.run("sync")
+    svc.am.missing_favorite.assert_not_awaited()
+    assert len(svc.am.writes) == 1 and svc.runner.status()["pending"] == 1
+
+
+async def test_interrupted_favorite_is_retried_at_most_once_even_after_restart(svc):
+    await interrupted_star(svc)
+    age_intent(svc)
+
+    async def lose_again():
+        raise SyncError("No reply")
+
+    svc.am.before = lose_again
+    await svc.run("sync")
+    svc.am.before = None
+    svc.restart()
+    await svc.run("sync")
+    assert svc.runner.status()["pending"] == 1 and len(svc.am.writes) == 2
+    assert svc.am.missing_favorite.await_count == 1
+
+
+async def test_favorite_arriving_during_recheck_is_not_posted(svc):
+    await interrupted_star(svc)
+    age_intent(svc)
+
+    async def arrive(target, control):
+        svc.am.populate(LIKES, [1, 2])
+        return True
+
+    svc.am.missing_favorite = arrive
+    await svc.run("sync")
+    assert not svc.runner.status()["pending"] and len(svc.am.writes) == 1
 
 
 async def test_large_sets_batch_caching_and_held_items(svc):

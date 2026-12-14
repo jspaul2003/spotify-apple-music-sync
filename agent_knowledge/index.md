@@ -23,6 +23,15 @@ Apple Music can return HTTP 400 for a comma-separated group of song IDs on
 `POST me/favorites` even when the same account can favorite songs individually.
 Keep the one-song boundary in `Engine.apply` so each request has a separate
 journal entry. Playlist appends still use batches. An accepted favorite may
-appear later, so verify by reading Favorite Songs and keep unconfirmed entries
-on hold. The pinned client fixture in `tests/container_contract.py` rejects
-grouped favorites. `tests/test_engine.py` covers recovery between songs.
+appear later. Keep an unresolved star separate from the verified ledger and
+reserve that recording while other stars proceed. The pinned client fixture
+in `tests/container_contract.py` rejects grouped favorites.
+
+Only an interrupted, unacknowledged single star can be retried once, when it
+is the only pending favorites request, between five minutes and one day old.
+An enabled scan checks the original Spotify track and ISRC, reads Apple's
+personalized `inFavorites` flag alongside a known favorite, then rereads the
+playlist. The catalog client normally omits the user header, so this check
+uses the provider's personalized headers on the fixed Apple HTTPS origin
+with redirects disabled. A missing flag, a failed check or an accepted write
+leaves the hold in place. See `tests/test_apple.py` and `tests/test_engine.py`.

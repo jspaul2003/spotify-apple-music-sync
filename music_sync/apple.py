@@ -7,7 +7,7 @@ from itertools import batched
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from aiohttp import ClientResponseError, ContentTypeError
+from aiohttp import ClientResponseError, ClientTimeout, ContentTypeError
 
 from .model import LIKES, Library, Playlist, Rejected, SyncError, Track, normalize
 
@@ -277,6 +277,52 @@ class Apple:
         if not re.fullmatch(r"[a-zA-Z]{2}", _text(self._storefront)):
             raise SyncError("Apple Music did not provide a valid storefront.")
         return f"catalog/{self._storefront}"
+
+    async def missing_favorite(self, target: Track, control: Track) -> bool:
+        """Require an explicit negative for the same edition and a known positive control."""
+        if not (
+            self._binding
+            and self._binding == self._identity()
+            and self._provider.available
+            and target.isrc
+            and _SONG.fullmatch(target.id)
+            and _SONG.fullmatch(control.id)
+            and target.id != control.id
+        ):
+            return False
+        # MA omits the user header for ordinary catalog lookups. The personalized
+        # inFavorites attribute needs both headers on Apple's own HTTPS endpoint.
+        try:
+            path = await self._catalog_path()
+            async with (
+                self._api.throttler.acquire(),
+                self._provider.mass.http_session.get(
+                    f"https://api.music.apple.com/v1/{path}/songs",
+                    headers=self._api._headers_for("me/favorites"),
+                    params={"ids": f"{target.id},{control.id}", "extend": "inFavorites"},
+                    allow_redirects=False,
+                    ssl=True,
+                    timeout=ClientTimeout(total=20),
+                ) as response,
+            ):
+                if response.status != 200:
+                    return False
+                result = await response.json()
+            items = _rows(result)
+            if result.get("errors") or len(items) != 2:
+                return False
+            songs = {item["id"]: item for item in items if _obj(item).get("type") == "songs"}
+            edition = _track(target.id, songs[target.id])
+            return (
+                self._binding == self._identity()
+                and edition.available
+                and edition.isrc == target.isrc
+                and songs[control.id]["attributes"].get("inFavorites") is True
+                and songs[target.id]["attributes"].get("inFavorites") is False
+            )
+        except Exception:
+            # A failed or incomplete check must leave the hold intact.
+            return False
 
     async def tracks(self, playlist_id: str) -> list[Track]:
         if playlist_id == LIKES:

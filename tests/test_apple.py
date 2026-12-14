@@ -322,6 +322,46 @@ async def test_favorite_rejections_explain_the_operation_without_revealing_ids(
     p.api_client.post_data.assert_awaited_once()
 
 
+@pytest.mark.parametrize(
+    ("state", "control", "status", "code", "expected"),
+    [
+        (False, True, 200, CODE, True),
+        (True, True, 200, CODE, False),
+        (False, False, 200, CODE, False),
+        (None, True, 200, CODE, False),
+        (0, True, 200, CODE, False),
+        (False, True, 429, CODE, False),
+        (False, True, 200, "USABC2600002", False),
+    ],
+)
+async def test_recovery_checks_the_exact_edition_and_personalized_flag(
+    connected, state, control, status, code, expected
+):
+    apple, p = connected
+    target = song("123", code)
+    target["attributes"]["inFavorites"] = state
+    other = song("456", "USABC2600003")
+    other["attributes"]["inFavorites"] = control
+    response = AsyncMock()
+    response.status = status
+    response.json.return_value = {"data": [other, target]}
+    transport = AsyncMock()
+    transport.__aenter__.return_value = response
+    p.mass = SimpleNamespace(http_session=SimpleNamespace(get=Mock(return_value=transport)))
+    p.api_client.throttler = SimpleNamespace(acquire=Mock(return_value=AsyncMock()))
+    p.api_client._headers_for = Mock(return_value={})
+    args = Track("123", "Echo", "Ember", CODE), Track("456", "Song", "Singer")
+    assert await apple.missing_favorite(*args) is expected
+    request = p.mass.http_session.get.call_args
+    assert request.args == ("https://api.music.apple.com/v1/catalog/gb/songs",)
+    assert request.kwargs["allow_redirects"] is False
+    assert request.kwargs["params"] == {"ids": "123,456", "extend": "inFavorites"}
+    p.api_client.post_data.assert_not_awaited()
+    p.get_setup_value.return_value += 1
+    assert not await apple.missing_favorite(*args)
+    p.mass.http_session.get.assert_called_once()
+
+
 async def test_rejected_and_read_errors_are_sanitized(connected):
     apple, p = connected
     p.api_client.get_data.side_effect = [{"data": [playlist("p.run", "Running", editable=True)]}]

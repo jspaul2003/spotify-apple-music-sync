@@ -127,6 +127,12 @@ The shortcut grants administrator access. Never share it. See
   login. Leave sync enabled for the next check or use **Sync now**. The
   service rechecks existing songs before resuming. If Apple Music rejects
   access, pause sync, reconnect Apple Music and review a fresh preview.
+- **A missing favorite.** One unconfirmed favorite can wait while other songs
+  sync. If Apple didn't acknowledge the request, the service can retry it
+  once after five minutes and within a day. It checks the original Spotify
+  like, the recording code, Apple's [favorite status](https://developer.apple.com/documentation/applemusicapi/songs/attributes-data.dictionary)
+  and the latest playlist first. Accepted requests stay on hold until
+  confirmed. This retry never applies to playlist creation or appends.
 - **Incomplete lists.** A missing Spotify playlist entry triggers a narrower
   recheck. The preview flags unresolved gaps. A changing list or an incomplete
   song page stops that scan. Let edits settle and refresh the preview.

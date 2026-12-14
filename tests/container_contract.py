@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -31,6 +32,9 @@ class Transport:
         parsed = urlsplit(url)
         host = {"api.music.apple.com": "apple", "api.spotify.com": "spotify"}[parsed.hostname]
         assert parsed.scheme == "https" and parsed.path.startswith("/v1/")
+        if (kwargs.get("params") or {}).get("extend") == "inFavorites":
+            assert kwargs["headers"]["Music-User-Token"] == "fixture"
+            assert kwargs["ssl"] and kwargs["allow_redirects"] is False
         kwargs.pop("headers", None)
         kwargs.pop("ssl", None)
         return self.client.request(method, f"{self.root}/{host}{parsed.path[3:]}", **kwargs)
@@ -179,6 +183,11 @@ class Accounts:
             self.apple["p.stars"][1].append(req.query["ids[songs]"])
             return web.Response(status=202)
         if path == "/apple/catalog/us/songs":
+            if req.query.get("extend") == "inFavorites":
+                songs = [recording(key, True) for key in req.query["ids"].split(",")]
+                for song in songs:
+                    song["attributes"]["inFavorites"] = song["id"] in self.apple["p.stars"][1]
+                return web.json_response({"data": songs})
             codes = req.query["filter[isrc]"].split(",")
             return web.json_response({"data": [recording(i[-5:], True) for i in codes]})
         raise AssertionError((req.method, path))
@@ -226,6 +235,11 @@ async def main():
         assert runner.status()["pending"] == 0 and runner.status()["last"]["confirmed"] == 7
         assert sorted(accounts.apple["p.stars"][1]) == ["1", "2", "3", "4"]
         assert sorted(accounts.liked) == ["S1", "S2", "S3", "S4"]
+        reader = Apple(apple)
+        likes = (await reader.library()).likes
+        assert not await reader.missing_favorite(likes[0], likes[1])
+        missing = replace(likes[0], id="5", isrc="USXYZ2300005")
+        assert await reader.missing_favorite(missing, likes[0])
         assert accounts.apple["p.two"] == ("Ocean", ["1", "2"])
         assert accounts.spotify["s2"] == ("Forest", ["S4"])
         count = len(accounts.writes)

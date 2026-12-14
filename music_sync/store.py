@@ -112,6 +112,15 @@ class Store:
         with self.db:
             self.db.execute("DELETE FROM pending WHERE id=?", (ident,))
 
+    def update_intent(self, ident, payload):
+        """Checkpoint the outcome of an individual request without clearing its hold."""
+        with self.db:
+            changed = self.db.execute(
+                "UPDATE pending SET payload=? WHERE id=?", (pack(payload), ident)
+            )
+            if changed.rowcount != 1:
+                raise RuntimeError("Pending request changed")
+
     def confirm_create(self, ident, pairs):
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO settings VALUES('pairs',?)", (pack(pairs),))
